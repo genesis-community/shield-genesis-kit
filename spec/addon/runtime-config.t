@@ -47,11 +47,17 @@ sub upload_config {
 }
 
 package FakeEnv;
-sub new    { bless {}, shift }
-sub name   { 'lab' }
-sub type   { 'shield' }
-sub bosh   { FakeBosh->new }
-sub lookup { '' }
+# PARAMS holds the env file's params that a case sets, by their full key.
+our %PARAMS;
+sub new             { bless {}, shift }
+sub name            { 'lab' }
+sub type            { 'shield' }
+sub deployment_name { 'lab-shield' }
+sub bosh            { FakeBosh->new }
+sub lookup {
+  my ($self, $key, $default) = @_;
+  return exists $PARAMS{$key} ? $PARAMS{$key} : (defined $default ? $default : '');
+}
 
 package main;
 
@@ -143,6 +149,43 @@ subtest '--vaultify keeps the secrets as vault operators' => sub {
   like($config, qr/\Qca: (( vault meta.vault "certs\/ca:certificate" ))\E/, 'the CA is an operator');
   like($config, qr/\Qkey: (( vault meta.vault "agent:public" ))\E/, 'the agent key is an operator');
   unlike($config, qr/BEGIN CERTIFICATE/, 'no literal certificate leaked into the config');
+};
+
+subtest 'by default the agent skips the VMs that already run it' => sub {
+  my ($err, $uploads) = run_addon('--yes');
+  is($err, undef, 'the addon ran without dying');
+  my $config = $uploads->[0]{config};
+  like($config, qr/    exclude:\n      jobs:\n      - name:    shield-agent\n        release: shield\n/, 'the exclude names the shield-agent job');
+  unlike($config, qr/^\s+deployments:/m, 'the exclude names no deployment');
+};
+
+subtest 'agent_excluded_deployments keeps the agent off those deployments and SHIELD' => sub {
+  local %FakeEnv::PARAMS = ('params.agent_excluded_deployments' => ['lab-mgmt-hosted', 'lab-shield', 'lab-mgmt-other']);
+  my ($err, $uploads) = run_addon('--yes');
+  is($err, undef, 'the addon ran without dying');
+  my $config = $uploads->[0]{config};
+  like(
+    $config,
+    qr/    exclude:\n      deployments:\n      - lab-shield\n      - lab-mgmt-hosted\n      - lab-mgmt-other\n    jobs:\n/,
+    'the exclude names SHIELD itself first, then each listed deployment once'
+  );
+  unlike($config, qr/exclude:\n      jobs:/, 'the exclude drops the job rule, which BOSH would AND with the deployments');
+};
+
+subtest 'an empty agent_excluded_deployments keeps the default' => sub {
+  local %FakeEnv::PARAMS = ('params.agent_excluded_deployments' => []);
+  my ($err, $uploads) = run_addon('--yes');
+  is($err, undef, 'the addon ran without dying');
+  like($uploads->[0]{config}, qr/exclude:\n      jobs:\n/, 'the exclude names the shield-agent job');
+};
+
+subtest 'agent_excluded_deployments must be a list of deployment names' => sub {
+  for my $bad ('lab-mgmt-hosted', ['lab-*'], [''], ['a b'], [['nested']]) {
+    local %FakeEnv::PARAMS = ('params.agent_excluded_deployments' => $bad);
+    my ($err, $uploads) = run_addon('--yes');
+    like($err, qr/agent_excluded_deployments/, 'the addon refused the value');
+    is(scalar @$uploads, 0, 'it uploaded nothing');
+  }
 };
 
 done_testing();

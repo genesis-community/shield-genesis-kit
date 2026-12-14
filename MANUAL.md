@@ -139,6 +139,14 @@ The kit does not deploy the bpm release, so unlike other kits there is no bpm pi
 
   The addon prints the runtime config and then asks whether to upload it. Pass `--yes`, or its short form `-y`, to upload without being asked. Setting `BOSH_NON_INTERACTIVE` does the same thing. Use one of them whenever the addon runs in a pipeline, because a prompt written there is invisible and nobody can answer it. Pass `--no-upload` when we only want to read the config. Pass `--vaultify` to keep the CA certificate and the agent key as vault operators rather than literal values.
 
+  By default the addon keeps the agent off every VM that already runs the `shield-agent` job. Set `params.agent_excluded_deployments` to a list of deployment names to keep the agent off those deployments instead, such as a deployment whose VMs refuse jobs they don't declare. The addon then excludes SHIELD's own deployment and each listed deployment by name. BOSH reads every rule of one exclude together, so the list replaces the job rule rather than adding to it. That means we also list any other deployment that runs `shield-agent` itself. Each entry is a deployment's full name, with no glob characters.
+
+  ```yaml
+  params:
+    agent_excluded_deployments:
+      - lab-mgmt-hosted
+  ```
+
 ## Examples
 
 ### Basic Deployment with Custom Cloud Config Types

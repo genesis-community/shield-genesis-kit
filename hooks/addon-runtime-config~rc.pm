@@ -61,6 +61,7 @@ sub perform {
 
   my $shield_version = $self->shield_version();
   my $shield_url = $self->shield_url();
+  my @excluded = $self->excluded_deployments();
 
   my $config = "releases:\n";
   $config .= "  - name:    shield\n";
@@ -70,9 +71,17 @@ sub perform {
   $config .= "addons:\n";
   $config .= "  - name: shield-agent\n";
   $config .= "    exclude:\n";
-  $config .= "      jobs:\n";
-  $config .= "      - name:    shield-agent\n";
-  $config .= "        release: shield\n";
+  if (@excluded) {
+    # BOSH ANDs the rules of one exclude, so a job rule beside the deployments
+    # would narrow the exclude to the listed deployments' agent VMs.  SHIELD's
+    # own deployment, which runs the agent already, is named instead.
+    $config .= "      deployments:\n";
+    $config .= "      - $_\n" for @excluded;
+  } else {
+    $config .= "      jobs:\n";
+    $config .= "      - name:    shield-agent\n";
+    $config .= "        release: shield\n";
+  }
   $config .= "    jobs:\n";
   $config .= "      - name:    shield-agent\n";
   $config .= "        release: shield\n";
@@ -144,6 +153,32 @@ sub indented_secret {
   $value =~ s/\s+\z//;
   $value =~ s/^/              /mg;
   return $value;
+}
+
+# excluded_deployments - the deployments the agent is kept off
+#
+# Returns nothing when params.agent_excluded_deployments is unset or empty, so
+# the addon keeps its job rule.  Otherwise it returns SHIELD's own deployment
+# first, then each listed deployment once, in the order the list gives them.
+sub excluded_deployments {
+  my ($self) = @_;
+  my $list = $self->env->lookup('params.agent_excluded_deployments', []);
+  $list = [] if !ref($list) && (!defined($list) || $list eq '');
+
+  bail(
+    "\n#R{[ERROR]} #C{params.agent_excluded_deployments} must be a list of deployment names.\n"
+  ) unless ref($list) eq 'ARRAY';
+  return () unless @$list;
+
+  for my $name (@$list) {
+    bail(
+      "\n#R{[ERROR]} #C{params.agent_excluded_deployments} holds an entry that is not a deployment name.\n".
+      "\tEach entry must be a deployment's full name, with no glob characters.\n"
+    ) unless defined($name) && !ref($name) && $name =~ /\A[A-Za-z0-9._-]+\z/;
+  }
+
+  my %seen;
+  return grep {!$seen{$_}++} ($self->env->deployment_name, @$list);
 }
 
 sub shield_version {
