@@ -1,4 +1,4 @@
-package Genesis::Hook::Addon::Shield::Open v2.2.0;
+package Genesis::Hook::Addon::Shield::Open v2.3.0;
 
 use v5.20;
 use warnings; # Genesis min perl version is 5.20

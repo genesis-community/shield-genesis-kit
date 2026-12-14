@@ -1,4 +1,4 @@
-package Genesis::Hook::Blueprint::Shield v2.2.0;
+package Genesis::Hook::Blueprint::Shield v2.3.0;
 
 use v5.20;
 use warnings;
